@@ -2,39 +2,69 @@ from PIL import Image as _I
 if not hasattr(_I, "ANTIALIAS"):
     _I.ANTIALIAS = _I.LANCZOS
 
+import base64
+import io
 import os
+import subprocess
 import numpy as np
+import requests
 from PIL import Image, ImageDraw, ImageFont
 from gtts import gTTS
-from moviepy.editor import ImageClip, AudioFileClip, CompositeVideoClip, concatenate_videoclips
+from moviepy.editor import (ImageClip, AudioFileClip, CompositeVideoClip,
+                            concatenate_videoclips, VideoFileClip)
 
-WIDTH, HEIGHT = 1280, 720
+WIDTH, HEIGHT = 1080, 1920
 FPS = 12
 FONT_PATH = os.environ.get("THAI_FONT", "fonts/Sarabun-Bold.ttf")
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+CARTOON_STYLE = ("Convert this image into a clean 2D cartoon illustration, "
+                 "flat colors, bold outlines, webtoon style. Keep the composition. "
+                 "Do not add any text or watermark.")
 
 
-def prepare_image(src, dst):
-    """ย่อภาพให้ไม่เกิน 1280 px และบันทึกเป็น JPG ขนาดเล็ก"""
-    img = Image.open(src).convert("RGB")
-    img.thumbnail((WIDTH, HEIGHT))
-    canvas = Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0))
-    canvas.paste(img, ((WIDTH - img.width) // 2, (HEIGHT - img.height) // 2))
-    canvas.save(dst, "JPEG", quality=85)
+def cartoonize(src, dst):
+    """แปลงภาพเป็นการ์ตูนด้วย OpenAI image edit ถ้าไม่มี key จะใช้ภาพเดิม"""
+    if not OPENAI_API_KEY:
+        return src
+    with open(src, "rb") as f:
+        r = requests.post(
+            "https://api.openai.com/v1/images/edits",
+            headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+            files={"image": ("scene.png", f, "image/png")},
+            data={"model": "gpt-image-1", "prompt": CARTOON_STYLE, "size": "1024x1536"},
+            timeout=300,
+        )
+    r.raise_for_status()
+    b64 = r.json()["data"][0]["b64_json"]
+    Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB").save(dst, "JPEG", quality=88)
     return dst
 
 
-def subtitle_image(text, font_size=40):
+def prepare_image(src, dst):
+    """ปรับภาพให้เป็นแนวตั้ง 1080x1920 โดยครอบกลาง"""
+    img = Image.open(src).convert("RGB")
+    scale = max(WIDTH / img.width, HEIGHT / img.height)
+    img = img.resize((int(img.width * scale), int(img.height * scale)))
+    left = (img.width - WIDTH) // 2
+    top = (img.height - HEIGHT) // 2
+    img = img.crop((left, top, left + WIDTH, top + HEIGHT))
+    img.save(dst, "JPEG", quality=88)
+    return dst
+
+
+def subtitle_box(text, font_size=56):
+    """กล่องข้อความแบบการ์ตูน พื้นขาวขอบดำ"""
     font = ImageFont.truetype(FONT_PATH, font_size)
     tmp = Image.new("RGBA", (1, 1))
-    bbox = ImageDraw.Draw(tmp).textbbox((0, 0), text, font=font)
-    w, h = bbox[2] - bbox[0] + 40, bbox[3] - bbox[1] + 30
+    bbox = ImageDraw.Draw(tmp).textbbox((0, 0), text, font=font, spacing=10)
+    w = min(bbox[2] - bbox[0] + 60, WIDTH - 80)
+    h = bbox[3] - bbox[1] + 40
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(img).text((20, 15), text, font=font, fill="white",
-                             stroke_width=2, stroke_fill="black")
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=24, fill="white", outline="black", width=5)
+    d.text((30, 14), text, font=font, fill="black", spacing=10)
     return np.array(img)
 
-
-import subprocess
 
 def build_scene(scene, index, work_dir):
     mp3_path = os.path.join(work_dir, f"narration_{index}.mp3")
@@ -45,19 +75,22 @@ def build_scene(scene, index, work_dir):
     narration = AudioFileClip(wav_path)
     duration = narration.duration
 
+    slides = []
     paths = scene["image_paths"]
     slot = duration / len(paths)
-    slides = []
     for j, p in enumerate(paths):
-        img = prepare_image(p, os.path.join(work_dir, f"img_{index}_{j}.jpg"))
-        slides.append(ImageClip(img).set_duration(slot))
+        src = cartoonize(p, os.path.join(work_dir, f"cart_{index}_{j}.jpg"))
+        img = prepare_image(src, os.path.join(work_dir, f"img_{index}_{j}.jpg"))
+        # เลื่อนแพนลงช้าๆ ในแต่ละช่อง (ภาพสูงกว่าจอ 1920 ต้องมี margin)
+        clip = ImageClip(img).set_duration(slot)
+        slides.append(clip.set_position(lambda t: ("center", 0)))
     background = concatenate_videoclips(slides, method="compose").set_duration(duration)
 
-    sub = ImageClip(subtitle_image(scene["subtitle"])).set_duration(duration)
-    sub = sub.set_position(("center", HEIGHT - 100))
+    box = ImageClip(subtitle_box(scene["subtitle"])).set_duration(duration)
+    box = box.set_position(("center", HEIGHT - box.h - 120))
 
     return (
-        CompositeVideoClip([background, sub], size=(WIDTH, HEIGHT))
+        CompositeVideoClip([background, box], size=(WIDTH, HEIGHT))
         .set_audio(narration)
         .set_duration(duration)
     )
@@ -66,24 +99,16 @@ def build_scene(scene, index, work_dir):
 def render(scenes, out_path, work_dir, progress=None):
     os.makedirs(work_dir, exist_ok=True)
     total = len(scenes) + 1
-    clips_files = []
+    parts = []
     for i, s in enumerate(scenes):
         clip = build_scene(s, i, work_dir)
         part = os.path.join(work_dir, f"part_{i}.mp4")
         clip.write_videofile(part, fps=FPS, codec="libx264", audio_codec="aac",
                              preset="ultrafast", logger=None)
         clip.close()
-        clips_files.append(part)
+        parts.append(part)
         if progress:
             progress(i + 1, total)
 
-    from moviepy.editor import VideoFileClip
-    parts = [VideoFileClip(p) for p in clips_files]
-    final = concatenate_videoclips(parts, method="compose")
-    final.write_videofile(out_path, fps=FPS, codec="libx264", audio_codec="aac",
-                          preset="ultrafast", logger=None)
-    for p in parts:
-        p.close()
-    if progress:
-        progress(total, total)
-    return out_path
+    clips = [VideoFileClip(p) for p in parts]
+    final = concatenate_videoclips(clips,
