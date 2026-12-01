@@ -6,6 +6,7 @@ import base64
 import io
 import os
 import subprocess
+
 import numpy as np
 import requests
 from PIL import Image, ImageDraw, ImageFont
@@ -20,6 +21,12 @@ OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 CARTOON_STYLE = ("Convert this image into a clean 2D cartoon illustration, "
                  "flat colors, bold outlines, webtoon style. Keep the composition. "
                  "Do not add any text or watermark.")
+
+VOICES = {
+    "normal": {"tld": "co.th", "slow": False},
+    "slow":   {"tld": "co.th", "slow": True},
+    "alt":    {"tld": "com",   "slow": False},
+}
 
 
 def cartoonize(src, dst):
@@ -41,7 +48,7 @@ def cartoonize(src, dst):
 
 
 def prepare_image(src, dst):
-    """ปรับภาพให้เป็นแนวตั้ง 1080x1920 โดยครอบกลาง"""
+    """ปรับภาพเป็นแนวตั้ง 1080x1920 โดยครอบกลาง"""
     img = Image.open(src).convert("RGB")
     scale = max(WIDTH / img.width, HEIGHT / img.height)
     img = img.resize((int(img.width * scale), int(img.height * scale)))
@@ -66,24 +73,23 @@ def subtitle_box(text, font_size=56):
     return np.array(img)
 
 
-def build_scene(scene, index, work_dir):
+def build_scene(scene, index, work_dir, voice="normal"):
     mp3_path = os.path.join(work_dir, f"narration_{index}.mp3")
     wav_path = os.path.join(work_dir, f"narration_{index}.wav")
-    gTTS(text=scene["narration"], lang="th").save(mp3_path)
+    v = VOICES.get(voice, VOICES["normal"])
+    gTTS(text=scene["narration"], lang="th", tld=v["tld"], slow=v["slow"]).save(mp3_path)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3_path,
                     "-ar", "44100", "-ac", "2", wav_path], check=True)
     narration = AudioFileClip(wav_path)
     duration = narration.duration
 
-    slides = []
     paths = scene["image_paths"]
     slot = duration / len(paths)
+    slides = []
     for j, p in enumerate(paths):
         src = cartoonize(p, os.path.join(work_dir, f"cart_{index}_{j}.jpg"))
         img = prepare_image(src, os.path.join(work_dir, f"img_{index}_{j}.jpg"))
-        # เลื่อนแพนลงช้าๆ ในแต่ละช่อง (ภาพสูงกว่าจอ 1920 ต้องมี margin)
-        clip = ImageClip(img).set_duration(slot)
-        slides.append(clip.set_position(lambda t: ("center", 0)))
+        slides.append(ImageClip(img).set_duration(slot))
     background = concatenate_videoclips(slides, method="compose").set_duration(duration)
 
     box = ImageClip(subtitle_box(scene["subtitle"])).set_duration(duration)
@@ -96,12 +102,12 @@ def build_scene(scene, index, work_dir):
     )
 
 
-def render(scenes, out_path, work_dir, progress=None):
+def render(scenes, out_path, work_dir, progress=None, voice="normal"):
     os.makedirs(work_dir, exist_ok=True)
     total = len(scenes) + 1
     parts = []
     for i, s in enumerate(scenes):
-        clip = build_scene(s, i, work_dir)
+        clip = build_scene(s, i, work_dir, voice)
         part = os.path.join(work_dir, f"part_{i}.mp4")
         clip.write_videofile(part, fps=FPS, codec="libx264", audio_codec="aac",
                              preset="ultrafast", logger=None)
@@ -111,4 +117,11 @@ def render(scenes, out_path, work_dir, progress=None):
             progress(i + 1, total)
 
     clips = [VideoFileClip(p) for p in parts]
-    final = concatenate_videoclips(clips,
+    final = concatenate_videoclips(clips, method="compose")
+    final.write_videofile(out_path, fps=FPS, codec="libx264", audio_codec="aac",
+                          preset="ultrafast", logger=None)
+    for c in clips:
+        c.close()
+    if progress:
+        progress(total, total)
+    return out_path
