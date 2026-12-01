@@ -43,7 +43,7 @@ def build_scene(scene, index, work_dir):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3_path,
                     "-ar", "44100", "-ac", "2", wav_path], check=True)
     narration = AudioFileClip(wav_path)
-    duration = narration.duration + 0.5
+    duration = narration.duration  # ไม่บวกเวลาเพิ่ม ให้ภาพกับเสียงยาวเท่ากัน
 
     img_path = prepare_image(scene["image_path"], os.path.join(work_dir, f"img_{index}.jpg"))
     background = ImageClip(img_path).set_duration(duration)
