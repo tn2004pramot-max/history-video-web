@@ -15,7 +15,10 @@ FONT_PATH = os.environ.get("THAI_FONT", "fonts/Sarabun-Bold.ttf")
 
 def make_narration(text, path):
     gTTS(text=text, lang="th").save(path)
-    return AudioFileClip(path)
+    clip = AudioFileClip(path)
+    # ป้องกันปัญหาการอ่านความยาวที่คลาดเคลื่อนของ MP3
+    clip = clip.set_duration(clip.duration)
+    return clip
 
 
 def subtitle_image(text, font_size=56):
@@ -40,15 +43,16 @@ def ken_burns(image_path, duration):
 def build_scene(scene, index, work_dir):
     audio_path = os.path.join(work_dir, f"narration_{index}.mp3")
     narration = make_narration(scene["narration"], audio_path)
-    duration = narration.duration + 0.5
+    duration = round(narration.duration, 2) + 0.5
 
     background = ken_burns(scene["image_path"], duration).resize(newsize=(WIDTH, HEIGHT))
     sub = ImageClip(subtitle_image(scene["subtitle"])).set_duration(duration)
     sub = sub.set_position(("center", HEIGHT - 150))
 
+    audio = narration.set_end(duration) if duration <= narration.duration else narration
     return (
         CompositeVideoClip([background, sub], size=(WIDTH, HEIGHT))
-        .set_audio(narration)
+        .set_audio(audio)
         .set_duration(duration)
     )
 
