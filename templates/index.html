@@ -3,22 +3,27 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>สร้างวิดีโอความรู้ประวัติศาสตร์</title>
+  <title>สร้างวิดีโอความรู้</title>
   <style>
     :root { --bg:#f6f5f2; --card:#fff; --ink:#1f2328; --muted:#6b7280; --accent:#b45309; --line:#e5e7eb; }
-    * { box-sizing: border-box; }
-    body { margin:0; font-family: "Sarabun", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"Sarabun",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
     header { display:flex; justify-content:space-between; align-items:center; padding:20px 24px; background:var(--card); border-bottom:1px solid var(--line); }
     header h1 { font-size:20px; margin:0; }
     header a { color:var(--muted); text-decoration:none; font-size:14px; }
     main { max-width:760px; margin:24px auto; padding:0 16px; }
     .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; }
     .card h2 { font-size:16px; margin:0 0 12px; }
-    input[type=file] { width:100%; padding:10px; border:1px dashed #cbd5e1; border-radius:10px; background:#fafafa; }
+    select, input[type=file], input[type=text] { width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:10px; background:#fafafa; font-size:15px; }
     .scene { border-left:4px solid var(--accent); }
     .scene small { color:var(--muted); display:block; margin-top:6px; }
+    .topic-list { display:grid; gap:8px; margin-top:12px; }
+    .topic-btn { text-align:left; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; cursor:pointer; font-size:15px; }
+    .topic-btn:hover { border-color:var(--accent); }
+    .row { display:flex; gap:8px; }
     button.primary { width:100%; padding:14px; font-size:17px; font-weight:600; color:#fff; background:var(--accent); border:0; border-radius:12px; cursor:pointer; }
-    button.primary:disabled { opacity:.5; cursor:not-allowed; }
+    button.secondary { padding:10px 16px; font-size:15px; color:var(--ink); background:#fff; border:1px solid #cbd5e1; border-radius:10px; cursor:pointer; white-space:nowrap; }
+    button:disabled { opacity:.5; cursor:not-allowed; }
     .bar { height:10px; background:var(--line); border-radius:99px; overflow:hidden; margin-top:12px; }
     .bar > div { height:100%; width:0; background:var(--accent); transition:width .4s; }
     #status { margin-top:12px; color:var(--muted); font-size:15px; }
@@ -28,18 +33,52 @@
 </head>
 <body>
   <header>
-    <h1>🎬 สร้างวิดีโอความรู้ประวัติศาสตร์</h1>
+    <h1>🎬 สร้างวิดีโอความรู้</h1>
     <a href="/logout">ออกจากระบบ</a>
   </header>
 
   <main>
+    <div class="card">
+      <h2>1. เลือกหมวดเรื่อง</h2>
+      <div class="row">
+        <select id="category">
+          <option>ประวัติศาสตร์ไทย</option>
+          <option>ประวัติศาสตร์โลก</option>
+          <option>อาหารและที่มา</option>
+          <option>วิทยาศาสตร์รอบตัว</option>
+          <option>สัตว์และธรรมชาติ</option>
+          <option>เทคโนโลยี</option>
+        </select>
+        <button class="secondary" id="btnTopics" type="button">ขอหัวข้อ</button>
+      </div>
+      <div class="topic-list" id="topics"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. หัวข้อที่เลือก</h2>
+      <div class="row">
+        <input type="text" id="topic" placeholder="เลือกจากรายการด้านบน หรือพิมพ์เอง">
+        <button class="secondary" id="btnScript" type="button">สร้างสคริปต์</button>
+      </div>
+    </div>
+
     <form id="form">
       <div class="card">
-        <h2>1. เลือกไฟล์ scenes.json</h2>
+        <h2>3. ไฟล์ scenes.json</h2>
         <input type="file" id="config" accept=".json" required>
+        <small style="color:var(--muted)">ได้จากปุ่มสร้างสคริปต์ หรือไฟล์ที่เตรียมเอง</small>
       </div>
 
       <div id="images"></div>
+
+      <div class="card">
+        <h2>4. โทนเสียงพากย์</h2>
+        <select name="voice" id="voice">
+          <option value="normal">ปกติ</option>
+          <option value="slow">ช้า ชัดเจน</option>
+          <option value="alt">สำเนียงอื่น</option>
+        </select>
+      </div>
 
       <div class="card">
         <button class="primary" id="submit" type="submit" disabled>สร้างวิดีโอ</button>
@@ -50,32 +89,91 @@
   </main>
 
   <script>
+    const categoryEl = document.getElementById("category");
+    const topicsEl = document.getElementById("topics");
+    const topicInput = document.getElementById("topic");
     const configInput = document.getElementById("config");
     const imagesDiv = document.getElementById("images");
     const submitBtn = document.getElementById("submit");
     const fill = document.getElementById("fill");
     const statusEl = document.getElementById("status");
 
+    function showError(msg) {
+      statusEl.innerHTML = '<span class="err">' + msg + "</span>";
+    }
+
+    async function postJson(url, body) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "เกิดข้อผิดพลาด");
+      return data;
+    }
+
+    document.getElementById("btnTopics").addEventListener("click", async () => {
+      topicsEl.innerHTML = "กำลังขอหัวข้อ...";
+      try {
+        const { topics } = await postJson("/topics", { category: categoryEl.value });
+        topicsEl.innerHTML = "";
+        topics.forEach((t) => {
+          const b = document.createElement("button");
+          b.className = "topic-btn";
+          b.type = "button";
+          b.textContent = t;
+          b.addEventListener("click", () => { topicInput.value = t; });
+          topicsEl.appendChild(b);
+        });
+      } catch (err) {
+        topicsEl.innerHTML = "";
+        showError(err.message);
+      }
+    });
+
+    document.getElementById("btnScript").addEventListener("click", async () => {
+      if (!topicInput.value.trim()) return showError("กรุณาเลือกหรือพิมพ์หัวข้อก่อน");
+      statusEl.textContent = "กำลังเขียนสคริปต์...";
+      try {
+        const data = await postJson("/script", { topic: topicInput.value });
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const file = new File([blob], "scenes.json", { type: "application/json" });
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        configInput.files = dt.files;
+        configInput.dispatchEvent(new Event("change"));
+        statusEl.textContent = "สร้างสคริปต์แล้ว กรุณาเลือกรูปของแต่ละฉาก";
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
     configInput.addEventListener("change", async () => {
       let data;
       try {
         data = JSON.parse(await configInput.files[0].text());
       } catch {
-        statusEl.innerHTML = '<span class="err">ไฟล์ scenes.json ไม่ถูกต้อง</span>';
-        return;
+        return showError("ไฟล์ scenes.json ไม่ถูกต้อง");
       }
       imagesDiv.innerHTML = "";
       data.scenes.forEach((s, i) => {
         const card = document.createElement("div");
         card.className = "card scene";
-        card.innerHTML = `
-          <h2>ฉากที่ ${i + 1}</h2>
-          <input type="file" name="image_${i}" accept="image/*" multiple required>
-          <small>เลือกหลายรูปได้ รูปจะสลับกันตามลำดับ</small>`;
+        const h = document.createElement("h2");
+        h.textContent = "ฉากที่ " + (i + 1);
+        const input = document.createElement("input");
+        input.type = "file";
+        input.name = "image_" + i;
+        input.accept = "image/*";
+        input.multiple = true;
+        input.required = true;
+        const hint = document.createElement("small");
+        hint.textContent = "เลือกหลายรูปได้ รูปจะสลับกันในฉาก";
+        card.append(h, input, hint);
         imagesDiv.appendChild(card);
       });
       submitBtn.disabled = false;
-      statusEl.textContent = "";
     });
 
     document.getElementById("form").addEventListener("submit", async (e) => {
@@ -89,7 +187,8 @@
 
       const res = await fetch("/generate", { method: "POST", body: fd });
       if (!res.ok) {
-        statusEl.innerHTML = '<span class="err">เกิดข้อผิดพลาด: ' + (await res.json()).error + '</span>';
+        const data = await res.json();
+        showError("เกิดข้อผิดพลาด: " + data.error);
         submitBtn.disabled = false;
         return;
       }
@@ -105,7 +204,7 @@
           submitBtn.disabled = false;
         } else if (s.status === "error") {
           clearInterval(timer);
-          statusEl.innerHTML = '<span class="err">เกิดข้อผิดพลาด: ' + s.error + '</span>';
+          showError("เกิดข้อผิดพลาด: " + s.error);
           submitBtn.disabled = false;
         } else {
           statusEl.textContent = `กำลังสร้างวิดีโอ ${s.progress}/${s.total}`;
