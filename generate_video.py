@@ -43,10 +43,16 @@ def build_scene(scene, index, work_dir):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3_path,
                     "-ar", "44100", "-ac", "2", wav_path], check=True)
     narration = AudioFileClip(wav_path)
-    duration = narration.duration  # ไม่บวกเวลาเพิ่ม ให้ภาพกับเสียงยาวเท่ากัน
+    duration = narration.duration
 
-    img_path = prepare_image(scene["image_path"], os.path.join(work_dir, f"img_{index}.jpg"))
-    background = ImageClip(img_path).set_duration(duration)
+    paths = scene["image_paths"]
+    slot = duration / len(paths)
+    slides = []
+    for j, p in enumerate(paths):
+        img = prepare_image(p, os.path.join(work_dir, f"img_{index}_{j}.jpg"))
+        slides.append(ImageClip(img).set_duration(slot))
+    background = concatenate_videoclips(slides, method="compose").set_duration(duration)
+
     sub = ImageClip(subtitle_image(scene["subtitle"])).set_duration(duration)
     sub = sub.set_position(("center", HEIGHT - 100))
 
