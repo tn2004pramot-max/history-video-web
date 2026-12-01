@@ -34,28 +34,32 @@ GEMINI_MODEL = "gemini-2.5-flash-image"  # ตรวจชื่อโมเด�
 
 
 def cartoonize(src, dst):
-    """แปลงภาพเป็นการ์ตูนด้วย Gemini ถ้าไม่มี key จะใช้ภาพเดิม"""
+    """แปลงเป็นการ์ตูนด้วย Gemini ถ้าล้มเหลวจะใช้ภาพเดิม"""
     if not GEMINI_API_KEY:
         return src
-    with open(src, "rb") as f:
-        img_b64 = base64.b64encode(f.read()).decode()
-    r = requests.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-        headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
-        json={
-            "contents": [{"parts": [
-                {"text": CARTOON_STYLE},
-                {"inline_data": {"mime_type": "image/jpeg", "data": img_b64}},
-            ]}],
-            "generationConfig": {"responseModalities": ["IMAGE"]},
-        },
-        timeout=300,
-    )
-    r.raise_for_status()
-    parts = r.json()["candidates"][0]["content"]["parts"]
-    img_data = next(p["inline_data"]["data"] for p in parts if "inline_data" in p)
-    Image.open(io.BytesIO(base64.b64decode(img_data))).convert("RGB").save(dst, "JPEG", quality=88)
-    return dst
+    try:
+        with open(src, "rb") as f:
+            img_b64 = base64.b64encode(f.read()).decode()
+        r = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+            json={
+                "contents": [{"parts": [
+                    {"text": CARTOON_STYLE},
+                    {"inline_data": {"mime_type": "image/jpeg", "data": img_b64}},
+                ]}],
+                "generationConfig": {"responseModalities": ["IMAGE"]},
+            },
+            timeout=300,
+        )
+        r.raise_for_status()
+        parts = r.json()["candidates"][0]["content"]["parts"]
+        img_data = next(p["inline_data"]["data"] for p in parts if "inline_data" in p)
+        Image.open(io.BytesIO(base64.b64decode(img_data))).convert("RGB").save(dst, "JPEG", quality=88)
+        return dst
+    except Exception as e:
+        print(f"cartoonize fallback: {e}", flush=True)
+        return src
 
 
 def prepare_image(src, dst):
