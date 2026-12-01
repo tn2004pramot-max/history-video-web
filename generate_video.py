@@ -29,21 +29,32 @@ VOICES = {
 }
 
 
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = "gemini-2.5-flash-image"  # ตรวจชื่อโมเดลล่าสุดใน ai.google.dev
+
+
 def cartoonize(src, dst):
-    """แปลงภาพเป็นการ์ตูนด้วย OpenAI image edit ถ้าไม่มี key จะใช้ภาพเดิม"""
-    if not OPENAI_API_KEY:
+    """แปลงภาพเป็นการ์ตูนด้วย Gemini ถ้าไม่มี key จะใช้ภาพเดิม"""
+    if not GEMINI_API_KEY:
         return src
     with open(src, "rb") as f:
-        r = requests.post(
-            "https://api.openai.com/v1/images/edits",
-            headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
-            files={"image": ("scene.png", f, "image/png")},
-            data={"model": "gpt-image-1", "prompt": CARTOON_STYLE, "size": "1024x1536"},
-            timeout=300,
-        )
+        img_b64 = base64.b64encode(f.read()).decode()
+    r = requests.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+        headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+        json={
+            "contents": [{"parts": [
+                {"text": CARTOON_STYLE},
+                {"inline_data": {"mime_type": "image/jpeg", "data": img_b64}},
+            ]}],
+            "generationConfig": {"responseModalities": ["IMAGE"]},
+        },
+        timeout=300,
+    )
     r.raise_for_status()
-    b64 = r.json()["data"][0]["b64_json"]
-    Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB").save(dst, "JPEG", quality=88)
+    parts = r.json()["candidates"][0]["content"]["parts"]
+    img_data = next(p["inline_data"]["data"] for p in parts if "inline_data" in p)
+    Image.open(io.BytesIO(base64.b64decode(img_data))).convert("RGB").save(dst, "JPEG", quality=88)
     return dst
 
 
