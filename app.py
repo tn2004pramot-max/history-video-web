@@ -61,16 +61,19 @@ def generate():
     job_dir = os.path.join(JOBS, job_id)
     os.makedirs(job_dir)
 
-    scenes = []
+        scenes = []
     for i, s in enumerate(config["scenes"]):
-        img = request.files.get(f"image_{i}")
-        if not img:
+        files = request.files.getlist(f"image_{i}")
+        if not files:
             return jsonify(error=f"ขาดภาพของฉากที่ {i + 1}"), 400
-        ext = os.path.splitext(img.filename)[1].lower() or ".jpg"
-        img_path = os.path.join(job_dir, f"scene_{i}{ext}")
-        img.save(img_path)
+        img_paths = []
+        for j, img in enumerate(files):
+            ext = os.path.splitext(img.filename)[1].lower() or ".jpg"
+            p = os.path.join(job_dir, f"scene_{i}_{j}{ext}")
+            img.save(p)
+            img_paths.append(p)
         scenes.append({
-            "image_path": img_path,
+            "image_paths": img_paths,
             "narration": s["narration"],
             "subtitle": s["subtitle"],
         })
