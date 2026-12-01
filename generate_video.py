@@ -34,10 +34,15 @@ def subtitle_image(text, font_size=40):
     return np.array(img)
 
 
+import subprocess
+
 def build_scene(scene, index, work_dir):
-    audio_path = os.path.join(work_dir, f"narration_{index}.mp3")
-    gTTS(text=scene["narration"], lang="th").save(audio_path)
-    narration = AudioFileClip(audio_path)
+    mp3_path = os.path.join(work_dir, f"narration_{index}.mp3")
+    wav_path = os.path.join(work_dir, f"narration_{index}.wav")
+    gTTS(text=scene["narration"], lang="th").save(mp3_path)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3_path,
+                    "-ar", "44100", "-ac", "2", wav_path], check=True)
+    narration = AudioFileClip(wav_path)
     duration = narration.duration + 0.5
 
     img_path = prepare_image(scene["image_path"], os.path.join(work_dir, f"img_{index}.jpg"))
@@ -45,12 +50,11 @@ def build_scene(scene, index, work_dir):
     sub = ImageClip(subtitle_image(scene["subtitle"])).set_duration(duration)
     sub = sub.set_position(("center", HEIGHT - 100))
 
-    clip = (
+    return (
         CompositeVideoClip([background, sub], size=(WIDTH, HEIGHT))
         .set_audio(narration)
         .set_duration(duration)
     )
-    return clip
 
 
 def render(scenes, out_path, work_dir, progress=None):
