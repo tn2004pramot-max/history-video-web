@@ -61,7 +61,7 @@ def generate():
     job_dir = os.path.join(JOBS, job_id)
     os.makedirs(job_dir)
 
-        scenes = []
+    scenes = []
     for i, s in enumerate(config["scenes"]):
         files = request.files.getlist(f"image_{i}")
         if not files:
