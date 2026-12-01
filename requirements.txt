@@ -4,3 +4,5 @@ gTTS
 numpy
 flask
 gunicorn
+requests
+anthropic
