@@ -43,13 +43,16 @@ def ken_burns(image_path, duration):
 def build_scene(scene, index, work_dir):
     audio_path = os.path.join(work_dir, f"narration_{index}.mp3")
     narration = make_narration(scene["narration"], audio_path)
-    duration = round(narration.duration, 2) + 0.5
+    audio_len = narration.duration
+    duration = audio_len + 0.5
+
+    # ตัดเสียงให้สั้นกว่าเฟรมภาพเล็กน้อยเพื่อกันการอ่านเกินขอบไฟล์
+    audio = narration.subclip(0, audio_len - 0.05)
 
     background = ken_burns(scene["image_path"], duration).resize(newsize=(WIDTH, HEIGHT))
     sub = ImageClip(subtitle_image(scene["subtitle"])).set_duration(duration)
     sub = sub.set_position(("center", HEIGHT - 150))
 
-    audio = narration.set_end(duration) if duration <= narration.duration else narration
     return (
         CompositeVideoClip([background, sub], size=(WIDTH, HEIGHT))
         .set_audio(audio)
