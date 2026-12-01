@@ -15,10 +15,7 @@ FONT_PATH = os.environ.get("THAI_FONT", "fonts/Sarabun-Bold.ttf")
 
 def make_narration(text, path):
     gTTS(text=text, lang="th").save(path)
-    clip = AudioFileClip(path)
-    # ป้องกันปัญหาการอ่านความยาวที่คลาดเคลื่อนของ MP3
-    clip = clip.set_duration(clip.duration)
-    return clip
+    return AudioFileClip(path)
 
 
 def subtitle_image(text, font_size=56):
