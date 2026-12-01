@@ -2,71 +2,111 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>สร้างวิดีโอความรู้ประวัติศาสตร์</title>
   <style>
-    body { font-family: sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
-    button { padding: 10px 20px; font-size: 16px; cursor: pointer; }
-    #status { margin-top: 16px; white-space: pre-wrap; }
-    progress { width: 100%; }
+    :root { --bg:#f6f5f2; --card:#fff; --ink:#1f2328; --muted:#6b7280; --accent:#b45309; --line:#e5e7eb; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: "Sarabun", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+    header { display:flex; justify-content:space-between; align-items:center; padding:20px 24px; background:var(--card); border-bottom:1px solid var(--line); }
+    header h1 { font-size:20px; margin:0; }
+    header a { color:var(--muted); text-decoration:none; font-size:14px; }
+    main { max-width:760px; margin:24px auto; padding:0 16px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; }
+    .card h2 { font-size:16px; margin:0 0 12px; }
+    input[type=file] { width:100%; padding:10px; border:1px dashed #cbd5e1; border-radius:10px; background:#fafafa; }
+    .scene { border-left:4px solid var(--accent); }
+    .scene small { color:var(--muted); display:block; margin-top:6px; }
+    button.primary { width:100%; padding:14px; font-size:17px; font-weight:600; color:#fff; background:var(--accent); border:0; border-radius:12px; cursor:pointer; }
+    button.primary:disabled { opacity:.5; cursor:not-allowed; }
+    .bar { height:10px; background:var(--line); border-radius:99px; overflow:hidden; margin-top:12px; }
+    .bar > div { height:100%; width:0; background:var(--accent); transition:width .4s; }
+    #status { margin-top:12px; color:var(--muted); font-size:15px; }
+    #status a { color:var(--accent); font-weight:600; }
+    .err { color:#b91c1c; }
   </style>
 </head>
 <body>
-  <h1>สร้างวิดีโอความรู้ประวัติศาสตร์</h1>
-  <a href="/logout">ออกจากระบบ</a>
+  <header>
+    <h1>🎬 สร้างวิดีโอความรู้ประวัติศาสตร์</h1>
+    <a href="/logout">ออกจากระบบ</a>
+  </header>
 
-  <form id="form">
-    <p>1. เลือกไฟล์ scenes.json</p>
-    <input type="file" id="config" accept=".json" required>
-    <p>2. เลือกภาพของแต่ละฉาก (เรียงตามลำดับ)</p>
-    <div id="images"></div>
-    <p><button type="submit">สร้างวิดีโอ</button></p>
-  </form>
+  <main>
+    <form id="form">
+      <div class="card">
+        <h2>1. เลือกไฟล์ scenes.json</h2>
+        <input type="file" id="config" accept=".json" required>
+      </div>
 
-  <progress id="bar" value="0" max="1" hidden></progress>
-  <div id="status"></div>
+      <div id="images"></div>
+
+      <div class="card">
+        <button class="primary" id="submit" type="submit" disabled>สร้างวิดีโอ</button>
+        <div class="bar"><div id="fill"></div></div>
+        <div id="status"></div>
+      </div>
+    </form>
+  </main>
 
   <script>
     const configInput = document.getElementById("config");
     const imagesDiv = document.getElementById("images");
-    const bar = document.getElementById("bar");
+    const submitBtn = document.getElementById("submit");
+    const fill = document.getElementById("fill");
     const statusEl = document.getElementById("status");
 
     configInput.addEventListener("change", async () => {
-      const data = JSON.parse(await configInput.files[0].text());
+      let data;
+      try {
+        data = JSON.parse(await configInput.files[0].text());
+      } catch {
+        statusEl.innerHTML = '<span class="err">ไฟล์ scenes.json ไม่ถูกต้อง</span>';
+        return;
+      }
       imagesDiv.innerHTML = "";
       data.scenes.forEach((s, i) => {
-        const label = document.createElement("label");
-        label.innerHTML = `ฉาก ${i + 1}: <input type="file" name="image_${i}" accept="image/*" required><br>`;
-        imagesDiv.appendChild(label);
+        const card = document.createElement("div");
+        card.className = "card scene";
+        card.innerHTML = `
+          <h2>ฉากที่ ${i + 1}</h2>
+          <input type="file" name="image_${i}" accept="image/*" multiple required>
+          <small>เลือกหลายรูปได้ รูปจะสลับกันตามลำดับ</small>`;
+        imagesDiv.appendChild(card);
       });
+      submitBtn.disabled = false;
+      statusEl.textContent = "";
     });
 
     document.getElementById("form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      submitBtn.disabled = true;
+      fill.style.width = "0%";
+      statusEl.textContent = "กำลังเริ่มงาน...";
+
       const fd = new FormData(e.target);
       fd.set("config", configInput.files[0]);
 
-      statusEl.textContent = "กำลังเริ่มงาน...";
-      bar.hidden = false;
-      bar.value = 0;
-
       const res = await fetch("/generate", { method: "POST", body: fd });
       if (!res.ok) {
-        statusEl.textContent = "เกิดข้อผิดพลาด: " + (await res.json()).error;
+        statusEl.innerHTML = '<span class="err">เกิดข้อผิดพลาด: ' + (await res.json()).error + '</span>';
+        submitBtn.disabled = false;
         return;
       }
       const { job_id } = await res.json();
 
       const timer = setInterval(async () => {
         const s = await (await fetch(`/status/${job_id}`)).json();
-        bar.max = s.total;
-        bar.value = s.progress;
+        fill.style.width = Math.round((s.progress / s.total) * 100) + "%";
         if (s.status === "done") {
           clearInterval(timer);
+          fill.style.width = "100%";
           statusEl.innerHTML = `เสร็จแล้ว <a href="/download/${job_id}">ดาวน์โหลดวิดีโอ</a>`;
+          submitBtn.disabled = false;
         } else if (s.status === "error") {
           clearInterval(timer);
-          statusEl.textContent = "เกิดข้อผิดพลาด: " + s.error;
+          statusEl.innerHTML = '<span class="err">เกิดข้อผิดพลาด: ' + s.error + '</span>';
+          submitBtn.disabled = false;
         } else {
           statusEl.textContent = `กำลังสร้างวิดีโอ ${s.progress}/${s.total}`;
         }
