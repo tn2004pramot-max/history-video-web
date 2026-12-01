@@ -4,71 +4,76 @@ if not hasattr(_I, "ANTIALIAS"):
 
 import os
 import numpy as np
-from PIL import ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 from gtts import gTTS
 from moviepy.editor import ImageClip, AudioFileClip, CompositeVideoClip, concatenate_videoclips
 
-WIDTH, HEIGHT = 1920, 1080
-FPS = 24
+WIDTH, HEIGHT = 1280, 720
+FPS = 12
 FONT_PATH = os.environ.get("THAI_FONT", "fonts/Sarabun-Bold.ttf")
 
 
-def make_narration(text, path):
-    gTTS(text=text, lang="th").save(path)
-    return AudioFileClip(path)
+def prepare_image(src, dst):
+    """ย่อภาพให้ไม่เกิน 1280 px และบันทึกเป็น JPG ขนาดเล็ก"""
+    img = Image.open(src).convert("RGB")
+    img.thumbnail((WIDTH, HEIGHT))
+    canvas = Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0))
+    canvas.paste(img, ((WIDTH - img.width) // 2, (HEIGHT - img.height) // 2))
+    canvas.save(dst, "JPEG", quality=85)
+    return dst
 
 
-def subtitle_image(text, font_size=56):
+def subtitle_image(text, font_size=40):
     font = ImageFont.truetype(FONT_PATH, font_size)
-    tmp = _I.new("RGBA", (1, 1))
+    tmp = Image.new("RGBA", (1, 1))
     bbox = ImageDraw.Draw(tmp).textbbox((0, 0), text, font=font)
     w, h = bbox[2] - bbox[0] + 40, bbox[3] - bbox[1] + 30
-    img = _I.new("RGBA", (w, h), (0, 0, 0, 0))
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     ImageDraw.Draw(img).text((20, 15), text, font=font, fill="white",
-                             stroke_width=3, stroke_fill="black")
+                             stroke_width=2, stroke_fill="black")
     return np.array(img)
-
-
-def ken_burns(image_path, duration):
-    clip = ImageClip(image_path).resize(height=HEIGHT)
-    if clip.w < WIDTH:
-        clip = clip.resize(width=WIDTH)
-    clip = clip.set_duration(duration)
-    return clip.resize(lambda t: 1 + 0.05 * t / duration).set_position("center")
 
 
 def build_scene(scene, index, work_dir):
     audio_path = os.path.join(work_dir, f"narration_{index}.mp3")
-    narration = make_narration(scene["narration"], audio_path)
-    audio_len = narration.duration
-    duration = audio_len + 0.5
+    gTTS(text=scene["narration"], lang="th").save(audio_path)
+    narration = AudioFileClip(audio_path)
+    duration = narration.duration + 0.5
 
-    # ตัดเสียงให้สั้นกว่าเฟรมภาพเล็กน้อยเพื่อกันการอ่านเกินขอบไฟล์
-    audio = narration.subclip(0, audio_len - 0.05)
-
-    background = ken_burns(scene["image_path"], duration).resize(newsize=(WIDTH, HEIGHT))
+    img_path = prepare_image(scene["image_path"], os.path.join(work_dir, f"img_{index}.jpg"))
+    background = ImageClip(img_path).set_duration(duration)
     sub = ImageClip(subtitle_image(scene["subtitle"])).set_duration(duration)
-    sub = sub.set_position(("center", HEIGHT - 150))
+    sub = sub.set_position(("center", HEIGHT - 100))
 
-    return (
+    clip = (
         CompositeVideoClip([background, sub], size=(WIDTH, HEIGHT))
-        .set_audio(audio)
+        .set_audio(narration)
         .set_duration(duration)
     )
+    return clip
 
 
 def render(scenes, out_path, work_dir, progress=None):
-    """progress(i, total) เรียกทุกครั้งที่เสร็จหนึ่งฉาก"""
     os.makedirs(work_dir, exist_ok=True)
-    clips = []
+    total = len(scenes) + 1
+    clips_files = []
     for i, s in enumerate(scenes):
-        clips.append(build_scene(s, i, work_dir))
+        clip = build_scene(s, i, work_dir)
+        part = os.path.join(work_dir, f"part_{i}.mp4")
+        clip.write_videofile(part, fps=FPS, codec="libx264", audio_codec="aac",
+                             preset="ultrafast", logger=None)
+        clip.close()
+        clips_files.append(part)
         if progress:
-            progress(i + 1, len(scenes) + 1)
-    final = concatenate_videoclips(clips, method="compose")
-    final.write_videofile(out_path, fps=FPS, codec="libx264", audio=False, logger=None)
-    for c in clips:
-        c.close()
+            progress(i + 1, total)
+
+    from moviepy.editor import VideoFileClip
+    parts = [VideoFileClip(p) for p in clips_files]
+    final = concatenate_videoclips(parts, method="compose")
+    final.write_videofile(out_path, fps=FPS, codec="libx264", audio_codec="aac",
+                          preset="ultrafast", logger=None)
+    for p in parts:
+        p.close()
     if progress:
-        progress(len(scenes) + 1, len(scenes) + 1)
+        progress(total, total)
     return out_path
