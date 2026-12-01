@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>สร้างวิดีโอความรู้ประวัติศาสตร์</title>
+  <style>
+    body { font-family: sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    button { padding: 10px 20px; font-size: 16px; cursor: pointer; }
+    #status { margin-top: 16px; white-space: pre-wrap; }
+    progress { width: 100%; }
+  </style>
+</head>
+<body>
+  <h1>สร้างวิดีโอความรู้ประวัติศาสตร์</h1>
+  <a href="/logout">ออกจากระบบ</a>
+
+  <form id="form">
+    <p>1. เลือกไฟล์ scenes.json</p>
+    <input type="file" id="config" accept=".json" required>
+    <p>2. เลือกภาพของแต่ละฉาก (เรียงตามลำดับ)</p>
+    <div id="images"></div>
+    <p><button type="submit">สร้างวิดีโอ</button></p>
+  </form>
+
+  <progress id="bar" value="0" max="1" hidden></progress>
+  <div id="status"></div>
+
+  <script>
+    const configInput = document.getElementById("config");
+    const imagesDiv = document.getElementById("images");
+    const bar = document.getElementById("bar");
+    const statusEl = document.getElementById("status");
+
+    configInput.addEventListener("change", async () => {
+      const data = JSON.parse(await configInput.files[0].text());
+      imagesDiv.innerHTML = "";
+      data.scenes.forEach((s, i) => {
+        const label = document.createElement("label");
+        label.innerHTML = `ฉาก ${i + 1}: <input type="file" name="image_${i}" accept="image/*" required><br>`;
+        imagesDiv.appendChild(label);
+      });
+    });
+
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      fd.set("config", configInput.files[0]);
+
+      statusEl.textContent = "กำลังเริ่มงาน...";
+      bar.hidden = false;
+      bar.value = 0;
+
+      const res = await fetch("/generate", { method: "POST", body: fd });
+      if (!res.ok) {
+        statusEl.textContent = "เกิดข้อผิดพลาด: " + (await res.json()).error;
+        return;
+      }
+      const { job_id } = await res.json();
+
+      const timer = setInterval(async () => {
+        const s = await (await fetch(`/status/${job_id}`)).json();
+        bar.max = s.total;
+        bar.value = s.progress;
+        if (s.status === "done") {
+          clearInterval(timer);
+          statusEl.innerHTML = `เสร็จแล้ว <a href="/download/${job_id}">ดาวน์โหลดวิดีโอ</a>`;
+        } else if (s.status === "error") {
+          clearInterval(timer);
+          statusEl.textContent = "เกิดข้อผิดพลาด: " + s.error;
+        } else {
+          statusEl.textContent = `กำลังสร้างวิดีโอ ${s.progress}/${s.total}`;
+        }
+      }, 2000);
+    });
+  </script>
+</body>
+</html>
