@@ -66,7 +66,7 @@ def render(scenes, out_path, work_dir, progress=None):
         if progress:
             progress(i + 1, len(scenes) + 1)
     final = concatenate_videoclips(clips, method="compose")
-    final.write_videofile(out_path, fps=FPS, codec="libx264", audio_codec="aac", logger=None)
+    final.write_videofile(out_path, fps=FPS, codec="libx264", audio=False, logger=None)
     for c in clips:
         c.close()
     if progress:
